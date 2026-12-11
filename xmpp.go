@@ -493,7 +493,10 @@ func (c *Client) Close() error {
 	if c.periodicPings {
 		c.periodicPingTicker.Stop()
 	}
-	if c.conn != (*tls.Conn)(nil) {
+	// A client that was never connected has a nil conn, and closing it is
+	// a no-op. The typed nil comparison alone does not catch that case, as
+	// a nil interface is never equal to a non-nil interface value.
+	if c.conn != nil && c.conn != (*tls.Conn)(nil) {
 		fmt.Fprintf(c.stanzaWriter, "</stream:stream>\n")
 		go func() {
 			<-time.After(10 * time.Second)

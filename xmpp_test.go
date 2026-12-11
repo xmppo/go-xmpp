@@ -108,6 +108,13 @@ func TestStanzaError(t *testing.T) {
 	}
 }
 
+func TestCloseUnconnectedClient(t *testing.T) {
+	var c Client
+	if err := c.Close(); err != nil {
+		t.Errorf("Close() on unconnected client = %v; want nil", err)
+	}
+}
+
 func TestEOFError(t *testing.T) {
 	var c Client
 	c.conn = tConnect("")
