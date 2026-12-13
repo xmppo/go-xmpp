@@ -3,6 +3,7 @@ package xmpp
 import (
 	"encoding/xml"
 	"fmt"
+	"time"
 )
 
 type clientPubsubItem struct {
@@ -37,6 +38,11 @@ type clientPubsubSubscription struct {
 type PubsubEvent struct {
 	Node  string
 	Items []PubsubItem
+	// Stamp is the publication time carried by the XEP-0203 <delay> element
+	// of the notification. A server adds that element when it replays the
+	// last published item (XEP-0060 §7.1.2.1), so a non-zero Stamp marks a
+	// replayed item, while a live notification has the zero time.
+	Stamp time.Time
 }
 
 type PubsubSubscription struct {

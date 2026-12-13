@@ -50,6 +50,8 @@ const (
 	// XMPPNS_CLIENT namespace is a foundational XML namespace used in the Extensible Messaging and Presence Protocol
 	// (XMPP) to scope the core client-to-server (C2S) communication stanzas.
 	XMPPNS_CLIENT = "jabber:client"
+	// XMPPNS_DELAY namespace used in XEP-0203: Delayed Delivery, https://xmpp.org/extensions/xep-0203.html
+	XMPPNS_DELAY = "urn:xmpp:delay"
 	// XMPPNS_DISCO_INFO namespace used in Service Discovery protocol, https://xmpp.org/extensions/xep-0030.html
 	XMPPNS_DISCO_INFO = "http://jabber.org/protocol/disco#info"
 	// XMPPNS_DISCO_ITEMS namespace used in item discover queries, described https://xmpp.org/extensions/xep-0030.html#items

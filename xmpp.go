@@ -1656,14 +1656,13 @@ func (c *Client) Recv() (stanza any, err error) {
 					v.From,
 					v.Event.Items.Items[0].ID)*/
 				default:
-					return pubsubClientToReturn(v.Event), nil
+					event := pubsubClientToReturn(v.Event)
+					event.Stamp = parseDelayStamp(v.delayStamp(XMPPNS_DELAY))
+					return event, nil
 				}
 			}
 
-			stamp, _ := time.Parse(
-				"2006-01-02T15:04:05Z",
-				v.Delay.Stamp,
-			)
+			stamp := parseDelayStamp(v.delayStamp(""))
 			chat := Chat{
 				Remote:    v.From,
 				Type:      v.Type,
@@ -2310,7 +2309,38 @@ type clientMessage struct {
 	// Any hasn't matched element
 	Other []XMLElement `xml:",any"`
 
-	Delay Delay `xml:"delay"`
+	// Delay holds every <delay> child of the message, whatever its namespace,
+	// in document order.
+	Delay []delayElement `xml:"delay"`
+}
+
+// delayElement is a single <delay> child of a message. Every element is
+// decoded on its own, so it keeps its own namespace and stamp: a stamp is
+// never carried over from another <delay> element.
+type delayElement struct {
+	XMLName xml.Name
+	// Stamp is nil when the element has no stamp attribute.
+	Stamp *string `xml:"stamp,attr"`
+}
+
+// delayStamp returns the stamp of the last <delay> child that carries one,
+// among those in the given namespace. An empty namespace matches every
+// <delay> child, whatever its namespace.
+func (m *clientMessage) delayStamp(ns string) string {
+	var stamp string
+	for _, d := range m.Delay {
+		if d.Stamp != nil && (ns == "" || d.XMLName.Space == ns) {
+			stamp = *d.Stamp
+		}
+	}
+	return stamp
+}
+
+// parseDelayStamp parses the stamp attribute of an XEP-0203 <delay> element.
+// It returns the zero time if the stamp is missing or malformed.
+func parseDelayStamp(stamp string) time.Time {
+	t, _ := time.Parse("2006-01-02T15:04:05Z", stamp)
+	return t
 }
 
 func (m *clientMessage) OtherStrings() []string {
