@@ -306,3 +306,122 @@ func TestRawOob(t *testing.T) {
 		t.Errorf("Wrong URL: %s", s.Url)
 	}
 }
+
+func recvStanza(t *testing.T, s string) any {
+	t.Helper()
+	var c Client
+	c.conn = tConnect(s)
+	c.p = xml.NewDecoder(c.conn)
+	v, err := c.Recv()
+	if err != nil {
+		t.Fatalf("Recv() = %v", err)
+	}
+	return v
+}
+
+// XEP-0060 §7.1.2.1, "Send Last Published Item":
+// https://xmpp.org/extensions/xep-0060.html#example-150
+const pubsubEventBody = `
+  <event xmlns='http://jabber.org/protocol/pubsub#event'>
+    <items node='princely_musings'>
+      <item id='b4963f9d-6606-4e33-a1c7-8f6cd7b1b9c3'>
+        <entry xmlns='http://www.w3.org/2005/Atom'>
+          <title>Soliloquy</title>
+        </entry>
+      </item>
+    </items>
+  </event>`
+
+const (
+	xep0203Delay     = `<delay xmlns='urn:xmpp:delay' from='pubsub.shakespeare.lit' stamp='2003-12-13T23:58:37Z'/>`
+	foreignDelay     = `<delay xmlns='urn:example:foreign' stamp='2020-01-01T00:00:00Z'/>`
+	unStampedDelay   = `<delay xmlns='urn:xmpp:delay'/>`
+	foreignUnstamped = `<delay xmlns='urn:example:foreign'/>`
+)
+
+func pubsubMessage(delay string) string {
+	return `<message xmlns='jabber:client' from='pubsub.shakespeare.lit' to='francisco@denmark.lit' id='foo'>` +
+		pubsubEventBody + delay + `</message>`
+}
+
+func TestPubsubEventLastPublishedItem(t *testing.T) {
+	m := recvStanza(t, pubsubMessage(xep0203Delay))
+	event, ok := m.(PubsubEvent)
+	if !ok {
+		t.Fatalf("Recv() = %#v; want a PubsubEvent", m)
+	}
+	want := PubsubEvent{
+		Node: "princely_musings",
+		Items: []PubsubItem{{
+			ID:       "b4963f9d-6606-4e33-a1c7-8f6cd7b1b9c3",
+			InnerXML: []byte("\n        <entry xmlns='http://www.w3.org/2005/Atom'>\n          <title>Soliloquy</title>\n        </entry>\n      "),
+		}},
+		Stamp: time.Date(2003, 12, 13, 23, 58, 37, 0, time.UTC),
+	}
+	if !reflect.DeepEqual(event, want) {
+		t.Errorf("Recv() = %#v; want %#v", event, want)
+	}
+}
+
+func TestPubsubEventDelay(t *testing.T) {
+	stamp := time.Date(2003, 12, 13, 23, 58, 37, 0, time.UTC)
+	tests := []struct {
+		name  string
+		delay string
+		want  time.Time
+	}{
+		{"live notification", "", time.Time{}},
+		{"last published item", xep0203Delay, stamp},
+		{"foreign delay after XEP-0203 delay", xep0203Delay + foreignDelay, stamp},
+		{"foreign delay before XEP-0203 delay", foreignDelay + xep0203Delay, stamp},
+		{"foreign delay only", foreignDelay, time.Time{}},
+		{"XEP-0203 delay without stamp after foreign delay", foreignDelay + unStampedDelay, time.Time{}},
+		{"XEP-0203 delay without stamp before foreign delay", unStampedDelay + foreignDelay, time.Time{}},
+		{"XEP-0203 delay with malformed stamp", `<delay xmlns='urn:xmpp:delay' stamp='yesterday'/>`, time.Time{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := recvStanza(t, pubsubMessage(tt.delay))
+			event, ok := m.(PubsubEvent)
+			if !ok {
+				t.Fatalf("Recv() = %#v; want a PubsubEvent", m)
+			}
+			if !event.Stamp.Equal(tt.want) {
+				t.Errorf("Stamp = %v; want %v", event.Stamp, tt.want)
+			}
+		})
+	}
+}
+
+// Chat.Stamp comes from the last <delay> element that carries a stamp,
+// whatever its namespace.
+func TestChatDelay(t *testing.T) {
+	stamp := time.Date(2003, 12, 13, 23, 58, 37, 0, time.UTC)
+	foreign := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name  string
+		delay string
+		want  time.Time
+	}{
+		{"no delay", "", time.Time{}},
+		{"XEP-0203 delay", xep0203Delay, stamp},
+		{"foreign delay", foreignDelay, foreign},
+		{"XEP-0203 delay then foreign delay", xep0203Delay + foreignDelay, foreign},
+		{"foreign delay then XEP-0203 delay", foreignDelay + xep0203Delay, stamp},
+		{"XEP-0203 delay then delay without stamp", xep0203Delay + foreignUnstamped, stamp},
+		{"foreign delay then XEP-0203 delay without stamp", foreignDelay + unStampedDelay, foreign},
+		{"XEP-0203 delay then delay with empty stamp", xep0203Delay + `<delay xmlns='urn:xmpp:delay' stamp=''/>`, time.Time{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := recvStanza(t, `<message xmlns='jabber:client' from='juliet@capulet.lit' type='chat'><body>hi</body>`+tt.delay+`</message>`)
+			chat, ok := m.(Chat)
+			if !ok {
+				t.Fatalf("Recv() = %#v; want a Chat", m)
+			}
+			if !chat.Stamp.Equal(tt.want) {
+				t.Errorf("Stamp = %v; want %v", chat.Stamp, tt.want)
+			}
+		})
+	}
+}
